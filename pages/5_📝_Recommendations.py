@@ -1,4 +1,4 @@
-"""Recommendations — cluster-specific interventions a course administrator can act on."""
+"""Recommendations — coloured cluster cards with actionable next steps."""
 
 from __future__ import annotations
 
@@ -8,19 +8,28 @@ import joblib
 import pandas as pd
 import streamlit as st
 
+from src.utils import theme
 from src.utils.db import warehouse_ready
 
 st.set_page_config(page_title="Recommendations", page_icon="📝", layout="wide")
-st.title("📝 Recommendations")
-st.caption("From the clusters discovered, what should an administrator actually do?")
+theme.inject()
+theme.hero(
+    eyebrow="Page 05",
+    title="Recommendations",
+    subtitle=(
+        "From the clusters discovered: a concrete intervention library that "
+        "course administrators can act on this week."
+    ),
+    emoji="📝",
+)
 
 if not warehouse_ready():
-    st.error("Warehouse not built. Run `python -m src.etl.run_pipeline` first.")
+    st.error("Warehouse not built.")
     st.stop()
 
 ARTIFACT = Path(__file__).resolve().parents[1] / "models" / "cohort_segments.joblib"
 if not ARTIFACT.exists():
-    st.error("Segmentation artifact missing. Run `python -m src.ml.segment_cohort`.")
+    st.error("Segmentation artifact missing.")
     st.stop()
 
 
@@ -32,8 +41,6 @@ def load_artifact():
 art = load_artifact()
 centroids: pd.DataFrame = art["centroids"]
 profiles: pd.DataFrame = art["profiles_with_cluster"]
-
-# ---------------------------------------------------------- helpers
 
 
 def archetype(row: pd.Series) -> str:
@@ -54,82 +61,68 @@ def archetype(row: pd.Series) -> str:
     return "Exploratory"
 
 
-def recommendation_for(name: str) -> str:
-    library = {
-        "Disengaged": (
-            "Trigger a personal outreach at day 14 if total clicks stay "
-            "below the cohort's 25th percentile. Pair the outreach with a "
-            "brief diagnostic survey to determine whether the cause is "
-            "external (work / family) or course-related."
-        ),
-        "Consistent": (
-            "Low intervention cost. Surface advanced or extension "
-            "material to these learners so they remain stretched; promote "
-            "them as peer mentors for the disengaged cluster."
-        ),
-        "Spiky / deadline-driven": (
-            "Schedule micro-reminders one week and 48 hours before each "
-            "assessment date. These learners respond well to deadlines; "
-            "make the deadline calendar prominent on the LMS landing."
-        ),
-        "Browsing without assessment": (
-            "Investigate whether assessments are visible / reachable in "
-            "the LMS path. A non-trivial number of these learners have "
-            "high engagement but never submit — this often indicates a "
-            "submission-flow usability issue rather than disengagement."
-        ),
-        "Sprinter (short, intense)": (
-            "Compress key learning materials into shorter, modular units "
-            "so sprinters can complete the course on their natural rhythm. "
-            "Provide a fast-track schedule option."
-        ),
-        "Exploratory": (
-            "These learners spread their engagement across many content "
-            "types. Make navigation paths between content types frictionless, "
-            "and offer 'recommended next' prompts so the breadth doesn't "
-            "become aimless."
-        ),
-    }
-    return library.get(name, "Inspect cluster centroid manually.")
+RECOMMENDATIONS = {
+    "Disengaged":
+        "Trigger personal outreach at day 14 if total clicks stay below the "
+        "cohort's 25th percentile. Pair with a brief diagnostic survey to "
+        "determine whether the cause is external (work / family) or "
+        "course-related.",
+    "Consistent":
+        "Low intervention cost. Surface advanced or extension material to "
+        "these learners so they remain stretched; promote them as peer "
+        "mentors for the disengaged cluster.",
+    "Spiky / deadline-driven":
+        "Schedule micro-reminders one week and 48 hours before each "
+        "assessment date. Make the deadline calendar prominent on the LMS "
+        "landing.",
+    "Browsing without assessment":
+        "Investigate whether assessments are visible / reachable in the LMS "
+        "path. A non-trivial number of these learners have high engagement "
+        "but never submit — often a submission-flow usability issue rather "
+        "than disengagement.",
+    "Sprinter (short, intense)":
+        "Compress key materials into shorter, modular units. Provide a "
+        "fast-track schedule option so sprinters can complete on their "
+        "natural rhythm.",
+    "Exploratory":
+        "Make navigation between content types frictionless and offer "
+        "'recommended next' prompts so breadth doesn't become aimlessness.",
+}
 
-
-# ---------------------------------------------------------- render
-st.subheader("Per-cluster recommendation library")
+theme.section("Per-cluster intervention library", badge="actions")
 
 for _, row in centroids.iterrows():
+    cid = int(row["cluster"])
     name = archetype(row)
-    pass_rate = profiles.loc[
-        profiles["cluster"] == row["cluster"], "is_passed"
-    ].mean() * 100
-    withdraw_rate = profiles.loc[
-        profiles["cluster"] == row["cluster"], "is_withdrawn"
-    ].mean() * 100
-    with st.container(border=True):
-        c1, c2 = st.columns([3, 1])
-        c1.markdown(f"### Cluster {int(row['cluster'])} — *{name}*")
-        c1.markdown(
-            f"**Size:** {int(row['size']):,} learners "
-            f"({row['share_pct']:.1f}% of cohort) &nbsp;•&nbsp; "
-            f"**Pass rate:** {pass_rate:.1f}% &nbsp;•&nbsp; "
-            f"**Withdrawal rate:** {withdraw_rate:.1f}%"
-        )
-        c1.markdown(f"**Recommended action.** {recommendation_for(name)}")
-        c2.metric("Pass %",       f"{pass_rate:.0f}%")
-        c2.metric("Withdraw %",   f"{withdraw_rate:.0f}%",
-                  delta_color="inverse")
-
-st.divider()
+    sub = profiles[profiles["cluster"] == cid]
+    pass_rate = sub["is_passed"].mean() * 100
+    withdraw_rate = sub["is_withdrawn"].mean() * 100
+    theme.cluster_card(
+        cluster_id=cid,
+        archetype=name,
+        size=int(row["size"]),
+        share_pct=row["share_pct"],
+        pass_rate=pass_rate,
+        withdraw_rate=withdraw_rate,
+        action=RECOMMENDATIONS.get(
+            name, "Inspect cluster centroid manually."),
+    )
 
 # ---------------------------------------------------------- validation
-st.subheader("Validation snapshot")
-val = profiles.shape[0]
+theme.section("Reconciliation snapshot", badge="validation")
+
 counts = profiles["final_result"].value_counts()
-st.markdown(
-    f"- Total learner-rows segmented: **{val:,}**  \n"
-    f"- Pass: **{int(counts.get('Pass', 0)):,}** &nbsp;•&nbsp; "
-    f"Fail: **{int(counts.get('Fail', 0)):,}** &nbsp;•&nbsp; "
-    f"Withdrawn: **{int(counts.get('Withdrawn', 0)):,}** &nbsp;•&nbsp; "
-    f"Distinction: **{int(counts.get('Distinction', 0)):,}**  \n"
-    f"- Sum reconciles to total: "
-    f"**{int(counts.sum()) == val}**"
-)
+total = profiles.shape[0]
+a, b, c, d, e = st.columns(5)
+a.metric("Segmented", f"{total:,}")
+b.metric("Pass",        f"{int(counts.get('Pass', 0)):,}")
+c.metric("Fail",        f"{int(counts.get('Fail', 0)):,}")
+d.metric("Withdrawn",   f"{int(counts.get('Withdrawn', 0)):,}")
+e.metric("Distinction", f"{int(counts.get('Distinction', 0)):,}")
+
+if int(counts.sum()) == total:
+    st.success("✓ Outcome counts reconcile to total segmented learners.")
+else:
+    st.error("⚠ Mismatch between outcome counts and total segmented learners.")
+
+theme.footer()

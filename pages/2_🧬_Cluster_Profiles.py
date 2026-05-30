@@ -1,4 +1,4 @@
-"""Cluster Profiles — behavioural archetype card per cluster (radar + numbers)."""
+"""Cluster Profiles — archetype cards + radar grid."""
 
 from __future__ import annotations
 
@@ -8,13 +8,20 @@ import joblib
 import pandas as pd
 import streamlit as st
 
-from src.utils import charts
+from src.utils import charts, theme
 from src.utils.db import warehouse_ready
 
 st.set_page_config(page_title="Cluster Profiles", page_icon="🧬", layout="wide")
-st.title("🧬 Cluster Profiles")
-st.caption("Behavioural fingerprint of each archetype — what makes the clusters "
-           "different from one another.")
+theme.inject()
+theme.hero(
+    eyebrow="Page 02",
+    title="Cluster Profiles",
+    subtitle=(
+        "The behavioural fingerprint of every archetype. Compare what makes "
+        "Cluster 03 different from Cluster 07 at a glance."
+    ),
+    emoji="🧬",
+)
 
 if not warehouse_ready():
     st.error("Warehouse not built. Run `python -m src.etl.run_pipeline` first.")
@@ -32,13 +39,11 @@ def load_artifact():
 
 
 art = load_artifact()
-features = art["feature_names"]
 centroids: pd.DataFrame = art["centroids"]
+profiles: pd.DataFrame = art["profiles_with_cluster"]
 
 
-# A short, human label inferred from the centroid shape. Naming is heuristic
-# (it just helps the reader; the underlying clusters are unsupervised).
-def archetype_label(row: pd.Series) -> str:
+def archetype(row: pd.Series) -> str:
     clicks = row["total_clicks"]
     consistency = row["std_daily_clicks"] / max(row["mean_daily_clicks"], 0.1)
     span = row["engagement_span_days"]
@@ -57,33 +62,42 @@ def archetype_label(row: pd.Series) -> str:
 
 
 cards = centroids.copy()
-cards["archetype"] = cards.apply(archetype_label, axis=1)
+cards["archetype"] = cards.apply(archetype, axis=1)
 
-# ---------------------------------------------------------- summary table
-st.subheader("All clusters at a glance")
-display = cards[["cluster", "archetype", "size", "share_pct",
-                 "total_clicks", "active_days", "mean_daily_clicks",
-                 "submissions", "mean_assessment_score"]].copy()
-display.columns = ["#", "Suggested archetype", "Size", "Share %",
-                   "Total clicks (μ)", "Active days (μ)",
-                   "Daily clicks (μ)", "Submissions (μ)", "Mean score (μ)"]
-for col in ["Total clicks (μ)", "Active days (μ)", "Daily clicks (μ)",
-            "Submissions (μ)", "Mean score (μ)"]:
-    display[col] = display[col].round(1)
-st.dataframe(display, hide_index=True, use_container_width=True)
+# ---------------------------------------------------------- archetype card grid
+theme.section("Archetype cards", badge="profiles")
 
-# ---------------------------------------------------------- per-cluster radar
-st.subheader("Per-cluster behavioural radar")
-st.caption("Each radar shows the cluster centroid, normalised to the population "
-           "max so the shape is comparable across clusters.")
+card_cols = st.columns(2)
+for i, (_, row) in enumerate(cards.iterrows()):
+    cid = int(row["cluster"])
+    pass_rate = profiles.loc[profiles["cluster"] == cid, "is_passed"].mean() * 100
+    withdraw_rate = profiles.loc[profiles["cluster"] == cid, "is_withdrawn"].mean() * 100
+    with card_cols[i % 2]:
+        theme.cluster_card(
+            cluster_id=cid,
+            archetype=row["archetype"],
+            size=int(row["size"]),
+            share_pct=row["share_pct"],
+            pass_rate=pass_rate,
+            withdraw_rate=withdraw_rate,
+            action=(
+                f"Mean total clicks: <strong>{row['total_clicks']:,.0f}</strong> · "
+                f"active days: <strong>{row['active_days']:.1f}</strong> · "
+                f"submissions: <strong>{row['submissions']:.1f}</strong> · "
+                f"mean score: <strong>{row['mean_assessment_score']:.1f}</strong>"
+            ),
+        )
 
-# Pick a small, interpretable subset for the radar axes
+# ---------------------------------------------------------- radar grid
+theme.section("Behavioural radar (centroid normalised to population max)",
+              badge="shape")
+
 radar_axes = ["total_clicks", "active_days", "engagement_span_days",
               "clicks_content", "clicks_social", "clicks_reference",
               "submissions", "mean_assessment_score"]
 max_vals = centroids[radar_axes].max()
 
-cols = st.columns(2)
+radar_cols = st.columns(2)
 for i, (_, row) in enumerate(cards.iterrows()):
     values = [
         (row[col] / max_vals[col]) if max_vals[col] > 0 else 0.0
@@ -93,16 +107,25 @@ for i, (_, row) in enumerate(cards.iterrows()):
         values=values,
         categories=radar_axes,
         name=f"Cluster {int(row['cluster'])}",
-        title=f"Cluster {int(row['cluster'])} — {row['archetype']}  "
-              f"(n = {int(row['size']):,}, {row['share_pct']:.1f}%)",
+        title=(
+            f"Cluster {int(row['cluster']):02d} — {row['archetype']}  "
+            f"(n = {int(row['size']):,})"
+        ),
     )
-    with cols[i % 2]:
+    with radar_cols[i % 2]:
         st.plotly_chart(fig, use_container_width=True)
 
-st.divider()
-st.caption(
-    "The archetype names above are heuristic labels added for readability — "
-    "the underlying KMeans clusters are discovered without any outcome "
-    "label. The numbers in the table are centroid means in the original "
-    "(non-standardised) feature space."
-)
+# ---------------------------------------------------------- centroid table
+with st.expander("📋 Full centroid table (centroid in original feature units)"):
+    display = cards[["cluster", "archetype", "size", "share_pct",
+                     "total_clicks", "active_days", "mean_daily_clicks",
+                     "submissions", "mean_assessment_score"]].copy()
+    display.columns = ["#", "Archetype", "Size", "%",
+                       "Total clicks (μ)", "Active days (μ)",
+                       "Daily clicks (μ)", "Submissions (μ)", "Mean score (μ)"]
+    for col in ["Total clicks (μ)", "Active days (μ)", "Daily clicks (μ)",
+                "Submissions (μ)", "Mean score (μ)"]:
+        display[col] = display[col].round(1)
+    st.dataframe(display, hide_index=True, use_container_width=True)
+
+theme.footer()

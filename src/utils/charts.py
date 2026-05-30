@@ -1,18 +1,66 @@
-"""Plotly chart helpers — CohortIQ palette."""
+"""Plotly chart helpers — CohortIQ palette and base template."""
 
 from __future__ import annotations
 
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
+import plotly.io as pio
 
-# Distinct-colour palette tuned for up to 10 clusters
-PALETTE = px.colors.qualitative.Bold
-TEMPLATE = "plotly_white"
+# Distinct-colour palette matching the cluster-card border colours
+PALETTE = [
+    "#7C3AED", "#EC4899", "#F59E0B", "#10B981", "#3B82F6",
+    "#EF4444", "#14B8A6", "#A855F7", "#F97316", "#06B6D4",
+]
+
+
+def _register_template() -> str:
+    """Register a CohortIQ Plotly template once at import time."""
+    name = "cohortiq"
+    if name in pio.templates:
+        return name
+    pio.templates[name] = go.layout.Template(
+        layout=dict(
+            paper_bgcolor="white",
+            plot_bgcolor="#FAFAFA",
+            font=dict(
+                family='-apple-system, BlinkMacSystemFont, "Segoe UI", '
+                       'Roboto, sans-serif',
+                color="#1F1B3A",
+                size=12,
+            ),
+            title=dict(
+                font=dict(size=15, color="#4C1D95"),
+                x=0.02, xanchor="left", pad=dict(t=8),
+            ),
+            xaxis=dict(
+                gridcolor="#EDE9FE",
+                zerolinecolor="#DDD6FE",
+                linecolor="#C4B5FD",
+            ),
+            yaxis=dict(
+                gridcolor="#EDE9FE",
+                zerolinecolor="#DDD6FE",
+                linecolor="#C4B5FD",
+            ),
+            legend=dict(
+                orientation="h", yanchor="bottom", y=-0.25,
+                bgcolor="rgba(0,0,0,0)",
+            ),
+            colorway=PALETTE,
+        )
+    )
+    return name
+
+
+TEMPLATE = _register_template()
 
 
 def _common(fig: go.Figure) -> go.Figure:
-    fig.update_layout(margin=dict(l=10, r=10, t=50, b=10), legend_title_text="")
+    fig.update_layout(
+        margin=dict(l=12, r=12, t=52, b=12),
+        legend_title_text="",
+    )
     return fig
 
 
