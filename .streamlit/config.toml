@@ -1,0 +1,15 @@
+[theme]
+# CohortIQ uses a deep-violet primary to distinguish it visually from
+# the more energetic palette of dropout-prediction dashboards.
+primaryColor = "#7C3AED"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F4F0FF"
+textColor = "#1F1B3A"
+font = "sans serif"
+
+[server]
+maxUploadSize = 200
+enableXsrfProtection = true
+
+[browser]
+gatherUsageStats = false
